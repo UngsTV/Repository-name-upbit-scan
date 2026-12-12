@@ -94,14 +94,24 @@ def clean_v001(data_dir):
 LOG = "candidates_log.csv"
 
 
-def append_log(day, l1, l2, l3, both, path=LOG):
+HOT_RANGE, HOT_VOLR = 0.20, 3.0   # 과열 표시 기준: 신호봉 변동폭 20% 이상 또는 거래량이 20일 평균의 3배 이상
+# (학습·검증 및 한 달 로그에서, 이런 후보는 다음 날 평균이 더 나빴음: 후보1 -3.3% vs 나머지 -1.1%. 수익 규칙이 아니라 손실 경고)
+
+
+def hot_set(df):
+    last = df[df["date"] == df["date"].max()]
+    h = last[(last["range"] >= HOT_RANGE) | (last["vol_r20"] >= HOT_VOLR)]
+    return set(h["market"])
+
+
+def append_log(day, l1, l2, l3, both, hot=frozenset(), path=LOG):
     """오늘 후보를 누적 기록한다 (같은 신호일은 덮어쓰기)."""
     p1, p2 = dict(zip(l1.market, l1.p)), dict(zip(l2.market, l2.p))
     n8 = dict(zip(l3.market, l3.n))
     rows = []
     for m in sorted(set(p1) | set(p2) | set(n8)):
         rows.append(dict(signal_date=day, market=m, l1=int(m in p1), l2=int(m in p2), l3=int(m in n8),
-                         overlap=int(m in both), p1=round(p1.get(m, np.nan), 4), p2=round(p2.get(m, np.nan), 4),
+                         overlap=int(m in both), hot=int(m in hot), p1=round(p1.get(m, np.nan), 4), p2=round(p2.get(m, np.nan), 4),
                          n8=n8.get(m, np.nan)))
     new = pd.DataFrame(rows)
     if os.path.exists(path):
@@ -125,11 +135,12 @@ def main():
         df = d.load_all(tmp, a.min_value)
         l1, day = model_top(df, 0.05, "open_to_close", a.top, a)
         l2, _ = model_top(df, 0.10, "open_to_high", a.top, a)
+        hot = hot_set(df)
         g = clean_v001(tmp)
         l3 = g[g["n"] >= a.min_count].sort_values(["n", "value"], ascending=False)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    nm = lambda m: m.replace("KRW-", "")
+    nm = lambda m: m.replace("KRW-", "") + ("⚠" if m in hot else "")
     s1, s2, s3 = set(l1["market"]), set(l2["market"]), set(l3["market"])
     both = s1 & s2 & s3
     L = [f"[업비트 일봉 후보 | 신호봉 {day}]"]
@@ -138,9 +149,10 @@ def main():
     k = 40
     t3 = ", ".join(f"{nm(m)}({n}/8)" for m, n in zip(l3.market[:k], l3.n[:k]))
     L.append(f"3번 8지표 {a.min_count}개 이상 ({len(l3)}개): " + (t3 or "없음") + (" …" if len(l3) > k else ""))
+    L.append("⚠ = 과열(신호봉 변동폭≥20% 또는 거래량≥20일평균 3배): 다음 날 평균이 더 나빴던 유형. 매수 근거가 아니라 주의 표시")
     send("\n".join(L), a.dry)
     try:
-        append_log(day, l1, l2, l3, both)
+        append_log(day, l1, l2, l3, both, hot)
     except Exception:
         print("log 기록 실패:", traceback.format_exc()[-500:])
     p2 = dict(zip(l2.market, l2.p))

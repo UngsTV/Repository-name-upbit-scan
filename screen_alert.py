@@ -159,7 +159,7 @@ def main():
     lines = [f"[스크리닝 1 | 신호봉 {ds}] 학습·검증 플러스 규칙  (상승 종목 비율 {breadth:.0%})"]
     if breadth < 0.30:
         txt = ", ".join(f"{nm(x.market)}({x.ret2:+.0%}, 변동폭 {x.range:.0%}){tag(x.market)}" for x in r1.itertuples()) or "없음"
-        lines.append(f"1-A 급락 반등 (스트레스일 조건 충족): {txt}\n    > 다음날 시가 매수, 그날 종가 매도 (1일)")
+        lines.append(f"1-A 급락 반등 (스트레스일 조건 충족, 신호 {len(r1)}개): {txt}\n    > 다음날 시가 매수, 그날 종가 매도 (1일)")
     else:
         lines.append(f"1-A 급락 반등: 상승 종목 비율 {breadth:.0%} ≥ 30% 라 조건 미충족 (참고 후보 {', '.join(nm(m) for m in r1.market) or '없음'})")
     g8 = L[L["g_n"] >= 8].sort_values("value", ascending=False)
@@ -173,9 +173,9 @@ def main():
     inov = L[L["market"].isin(ov)] if ov_known else L
     if not ov_known:
         L3.append("(교집합 기록 없음 -> 전체 유동 코인 기준으로 표시)")
-    for q, nmq, desc in (("pA1", "A1", "이미 급등 중(변동성 낮음)"), ("pA", "A", "이미 급등 중(이격20>27%, 5일>+48%)"), ("pB", "B", "급등 후 완만한 상승")):
-        h = inov[inov[q]]
-        L3.append(f"{nmq} {desc}: " + (", ".join(f"{nm(x.market)}(이격 {x.disp20:+.0%}, 5일 {x.ret5:+.0%})" for x in h.itertuples()) or "없음") + "   > 신호 다음날 시가 진입 기준")
+    # 한 달 로그(12/11 기준): 3-A·3-C는 시장 대비 크게 나빴고 3-B만 +4.1%(14건, 표본 작음) -> 디스코드에는 3-B만 표시, A·C는 로그만 기록
+    h = inov[inov["pB"]]
+    L3.append("B 급등 후 완만한 상승 (표본 14건, 참고용): " + (", ".join(f"{nm(x.market)}(이격 {x.disp20:+.0%}, 5일 {x.ret5:+.0%})" for x in h.itertuples()) or "없음") + "   > 신호 다음날 시가 진입 기준")
     sig4 = L[L["pC4"]]
     if ov_known and os.path.exists(a.overlap_log):
         try:
@@ -183,7 +183,6 @@ def main():
             sig4 = sig4[[(olx[(olx["signal_date"] == d) & (olx["overlap"] == 1)]["market"] == m).any() for m, d in zip(sig4["market"], sig4["sig4"])]]
         except Exception:
             pass
-    L3.append("C 볼린저폭 급확대(신호+4일 시가 진입 후보): " + (", ".join(f"{nm(x.market)}(신호일 {x.sig4})" for x in sig4.itertuples()) or "없음"))
     send("\n".join(L3), a.dry)
 
     # 스크리닝 2
@@ -201,7 +200,7 @@ def main():
         L2.append(f"교집합 {len(ov)}개 중 스크리닝에도 걸림: {', '.join(hit) or '없음'} / 안 걸림: {', '.join(miss) or '없음'}")
     else:
         L2.append(f"(교집합 기록 {a.overlap_log} 에 {ds} 신호일이 없어 ★표시 생략)")
-    send("\n".join(L2), a.dry)
+    # 스크리닝 2는 한 달 로그에서 시장 대비 우위가 없어 디스코드 전송은 생략 (로그는 계속 기록)
 
     log = pd.concat([
         pd.DataFrame({"signal_date": ds, "screen": "1-A", "market": r1.market if breadth < 0.30 else []}),
